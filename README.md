@@ -45,67 +45,69 @@ A modern, intelligent recruitment platform that revolutionizes the hiring proces
 - **Twilio Video** for video calling
 
 ### Key Libraries
-- **pdf-parse** for resume parsing
+- **pdfplumber** for PDF resume text extraction
+- **Local ATS engine** for resume-to-job scoring
 - **socket.io-client** for real-time features
 - **twilio-video** for video calling
-- **firebase** for authentication and database
+- **firebase** for optional production authentication
 
 ## 🚀 Quick Start
 
 ### Prerequisites
-- Node.js 18+ 
-- npm or yarn
-- Firebase project setup
-- Twilio account (for video calling)
+- Node.js 18+
+- Python 3.10+ (for the local resume engine)
+- Firebase and Twilio credentials only if you want production auth/video
 
 ### Installation
 
 1. **Clone the repository**
    ```bash
-   git clone https://github.com/yourusername/hiremenow.git
-   cd hiremenow/frontend
+   git clone https://github.com/ARUSHUGAL/hiremenow-recruitment-platform.git
+   cd hiremenow-recruitment-platform
    ```
 
-2. **Install dependencies**
+2. **Install JavaScript dependencies**
    ```bash
    npm install
+   npm install --prefix backend
    ```
 
-3. **Set up environment variables**
+3. **Install the local resume engine**
+   ```bash
+   python3 -m pip install -r backend/resume_engine/requirements.txt
+   ```
+
+4. **Optional: configure environment variables**
    ```bash
    cp env.example .env
+   cp backend/env.example backend/.env
    ```
-   Fill in your Firebase and Twilio credentials
+   The app runs in local demo mode without Firebase credentials.
 
-4. **Start the development server**
+### Run Locally
+
+1. **Start the backend** (terminal 1)
+   ```bash
+   npm start
+   ```
+   This starts the API, resume engine bridge, and WebRTC signaling on port 3001.
+
+2. **Start the frontend** (terminal 2)
    ```bash
    npm run dev
    ```
 
-5. **Access the application**
-   Open [http://localhost:5173](http://localhost:5173) in your browser
+3. **Open the app**
+   Visit [http://localhost:5173](http://localhost:5173).
 
-### Backend Setup
+Sign up as a candidate, upload a PDF/TXT resume, paste a job description, and save the profile. Recruiter candidate search reads saved profiles from `backend/data/candidates.json`.
 
-1. **Navigate to backend directory**
-   ```bash
-   cd backend
-   ```
+### Verify
 
-2. **Install backend dependencies**
-   ```bash
-   npm install
-   ```
-
-3. **Set up backend environment**
-   ```bash
-   cp env.example .env
-   ```
-
-4. **Start the backend server**
-   ```bash
-   npm run dev
-   ```
+```bash
+npm run build
+npm test --prefix backend -- --runInBand
+```
 
 
 ## 🎯 Core Components

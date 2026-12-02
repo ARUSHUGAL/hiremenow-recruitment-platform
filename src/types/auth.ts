@@ -4,6 +4,7 @@ export interface UserProfile {
   displayName: string;
   role: 'recruiter' | 'candidate';
   companyId?: string; // For recruiters
+  companyName?: string; // For recruiters
   linkedinProfile?: string; // For candidates
   isVerified: boolean;
   createdAt: Date;

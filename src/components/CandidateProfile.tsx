@@ -1,4 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useAuth } from '../contexts/AuthContext';
+import { candidateDirectoryAPI } from '../services/api';
+import { extractResume } from '../services/resumeService';
 
 interface CandidateProfileProps {
   onClose: () => void;
@@ -17,6 +20,7 @@ interface ParsedResume {
 }
 
 export default function CandidateProfile({ onClose }: CandidateProfileProps) {
+  const { user } = useAuth();
   const [profile, setProfile] = useState({
     name: "Alex Johnson",
     email: "alex.johnson@email.com",
@@ -39,10 +43,67 @@ export default function CandidateProfile({ onClose }: CandidateProfileProps) {
   const [manualText, setManualText] = useState('');
   const [showManualInput, setShowManualInput] = useState(false);
 
-  const handleSave = () => {
+  useEffect(() => {
+    if (!user?.uid) return;
+    let active = true;
+
+    candidateDirectoryAPI.get(user.uid)
+      .then((saved) => {
+        if (!active) return;
+        const loaded = {
+          name: saved.name || user?.displayName || 'Alex Johnson',
+          email: saved.email || user?.email || '',
+          phone: saved.phone || '',
+          location: saved.location || '',
+          title: saved.title || 'Full Stack Developer',
+          experience: saved.experience || '5 years',
+          skills: saved.skills.length > 0 ? saved.skills : ['React', 'Node.js', 'TypeScript'],
+          education: saved.education || '',
+          summary: saved.summary || '',
+          availability: saved.availability || 'Available immediately',
+          salary: saved.salary || '$120,000 - $150,000',
+          remote: saved.remote ?? true,
+        };
+        setProfile(loaded);
+        setTempProfile(loaded);
+      })
+      .catch(() => {
+        // New candidates start with the editable demo profile.
+      });
+
+    return () => { active = false; };
+  }, [user]);
+
+  const handleSave = async () => {
     setProfile(tempProfile);
     setIsEditing(false);
-    alert('✅ Profile updated successfully! Your matching score will improve.');
+
+    if (!user) {
+      alert('Profile updated for this session. Sign in to save it.');
+      return;
+    }
+
+    try {
+      await candidateDirectoryAPI.saveProfile({
+        id: user.uid,
+        name: tempProfile.name,
+        email: tempProfile.email,
+        phone: tempProfile.phone,
+        location: tempProfile.location,
+        title: tempProfile.title,
+        experience: tempProfile.experience,
+        experienceYears: parseInt(tempProfile.experience, 10) || 0,
+        skills: tempProfile.skills,
+        education: tempProfile.education,
+        summary: tempProfile.summary,
+        availability: tempProfile.availability,
+        salary: tempProfile.salary,
+        remote: tempProfile.remote,
+      });
+      alert('✅ Profile saved. Recruiters can now find you in candidate search.');
+    } catch {
+      alert('Profile updated on this screen, but the local backend could not save it. Start the backend and try again.');
+    }
   };
 
   const handleCancel = () => {
@@ -71,8 +132,8 @@ export default function CandidateProfile({ onClose }: CandidateProfileProps) {
     const isPDF = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
     
     if (isPDF) {
-      // For PDF files, show helpful instructions instead of trying to parse
-      throw new Error('PDF_DETECTED');
+      const text = await extractResume(file);
+      return parseResumeText(text);
     } else {
       // For TXT files, parse normally
       return new Promise((resolve) => {
@@ -340,16 +401,15 @@ export default function CandidateProfile({ onClose }: CandidateProfileProps) {
       setIsUploading(false);
       setUploadProgress(0);
       
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-      const isPDF = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-      
-      if (errorMessage === 'PDF_DETECTED' || isPDF) {
-        // Show helpful PDF instructions
-        alert(`📄 PDF File Detected!\n\nFor best results with PDF files:\n\n1️⃣ Open your PDF in a browser or PDF viewer\n2️⃣ Select all text (Ctrl+A / Cmd+A)\n3️⃣ Copy the text (Ctrl+C / Cmd+C)\n4️⃣ Paste it in the text area below\n5️⃣ Click "Parse Text" to extract information\n\n💡 This method works with any PDF format!`);
-        setShowManualInput(true); // Automatically show manual input
-      } else {
-        alert(`❌ Error parsing resume: ${errorMessage}\n\nPlease try again or enter information manually.`);
-      }
+      const errorMessage =
+        error instanceof Error
+          ? error.message
+          : typeof error === 'object' && error !== null && 'error' in error
+            ? String((error as { error: string }).error)
+            : 'Unknown error';
+
+      setShowManualInput(true);
+      alert(`❌ Error parsing resume: ${errorMessage}\n\nYou can paste the resume text instead.`);
     }
   };
 
@@ -398,7 +458,7 @@ export default function CandidateProfile({ onClose }: CandidateProfileProps) {
         alert(`✅ Resume text parsed successfully! Extracted: ${Object.keys(parsedData).length} fields. Please review and edit the information below.`);
       }, 500);
 
-    } catch (error) {
+    } catch {
       setIsUploading(false);
       setUploadProgress(0);
       alert('❌ Error parsing resume text. Please try again or enter information manually.');
@@ -603,9 +663,9 @@ export default function CandidateProfile({ onClose }: CandidateProfileProps) {
               </div>
               
               <div className="mt-3 text-sm text-gray-500">
-                <p>📄 <strong>File Upload:</strong> Upload TXT files for automatic parsing, or PDF files for manual text extraction</p>
+                <p>📄 <strong>File Upload:</strong> PDF and TXT resumes are parsed automatically by the local resume engine</p>
                 <p>🔍 We'll extract: Name, Contact Info, Skills, Experience, Education, and Summary</p>
-                <p>💡 <strong>For PDF files:</strong> We'll guide you through copying the text - it's quick and works with any PDF!</p>
+                <p>💡 <strong>Prefer to paste?</strong> You can still paste resume text below.</p>
               </div>
               
               <div className="mt-4 pt-4 border-t border-blue-200">

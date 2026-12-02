@@ -109,7 +109,11 @@ firestore-debug.log
 ui-debug.log
 
 # Backend specific
+backend/data/
 backend/logs/
+backend/resume_engine/__pycache__/
+backend/resume_engine/embed_cache/
+backend/resume_engine/*.pyc
 backend/tmp/
 backend/.env
 backend/firebase-debug.log

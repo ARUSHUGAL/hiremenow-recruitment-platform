@@ -329,7 +329,7 @@ export default function TwilioVideoCall({ roomName, identity, onCallEnd, onCallD
               isMuted ? 'bg-red-600 hover:bg-red-700' : 'bg-white/20 hover:bg-white/30'
             }`}
           >
-            {isMuted ? '🎤' : '🎤'}
+            {isMuted ? '🔇' : '🎤'}
           </button>
           
           <button 
@@ -338,7 +338,7 @@ export default function TwilioVideoCall({ roomName, identity, onCallEnd, onCallD
               !isVideoOn ? 'bg-red-600 hover:bg-red-700' : 'bg-white/20 hover:bg-white/30'
             }`}
           >
-            {isVideoOn ? '📹' : '📹'}
+            {isVideoOn ? '📹' : '📷'}
           </button>
           
           <button 

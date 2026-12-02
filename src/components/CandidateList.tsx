@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { candidateDirectoryAPI } from '../services/api';
 
 interface Candidate {
   id: string;
@@ -18,6 +19,7 @@ interface Candidate {
   lastActive: string;
   avatar: string;
   calculatedMatchScore?: number;
+  isSaved?: boolean;
 }
 
 interface CandidateListProps {
@@ -594,11 +596,43 @@ export default function CandidateList({ filters, onClose, onStartInterview }: Ca
   ];
 
   useEffect(() => {
-    // Simulate loading
-    setTimeout(() => {
-      setCandidates(mockCandidates);
-      setIsLoading(false);
-    }, 1000);
+    let active = true;
+
+    const loadCandidates = async () => {
+      let savedCandidates: Candidate[] = [];
+      try {
+        const saved = await candidateDirectoryAPI.list();
+        savedCandidates = saved.map((candidate) => ({
+          id: `saved-${candidate.id}`,
+          name: candidate.name,
+          title: candidate.title || 'Candidate',
+          experience: candidate.experience || `${candidate.experienceYears} years`,
+          location: candidate.location || 'Not specified',
+          skills: candidate.skills || [],
+          matchScore: candidate.atsScore ?? 75,
+          salary: candidate.salary || '$0',
+          availability: candidate.availability || 'Immediate',
+          education: candidate.education || 'Not specified',
+          hasPortfolio: false,
+          hasCertifications: false,
+          hasOpenSource: false,
+          hasLeadership: false,
+          lastActive: 'Saved profile',
+          avatar: '👤',
+          isSaved: true,
+        }));
+      } catch {
+        // Keep the demo directory available when the local backend is offline.
+      }
+
+      if (active) {
+        setCandidates([...savedCandidates, ...mockCandidates]);
+        setIsLoading(false);
+      }
+    };
+
+    loadCandidates();
+    return () => { active = false; };
   }, []);
 
   useEffect(() => {
@@ -629,7 +663,9 @@ export default function CandidateList({ filters, onClose, onStartInterview }: Ca
       // Required skills matching (weight: 30%)
       if (filters.requiredSkills && filters.requiredSkills.length > 0) {
         const matchingSkills = filters.requiredSkills.filter((skill: string) =>
-          candidate.skills.includes(skill)
+          candidate.skills.some(
+            (candidateSkill) => candidateSkill.toLowerCase() === skill.toLowerCase()
+          )
         );
         const skillMatchPercentage = (matchingSkills.length / filters.requiredSkills.length) * 30;
         score += skillMatchPercentage;
@@ -639,7 +675,9 @@ export default function CandidateList({ filters, onClose, onStartInterview }: Ca
       // Preferred skills matching (weight: 20%)
       if (filters.preferredSkills && filters.preferredSkills.length > 0) {
         const matchingSkills = filters.preferredSkills.filter((skill: string) =>
-          candidate.skills.includes(skill)
+          candidate.skills.some(
+            (candidateSkill) => candidateSkill.toLowerCase() === skill.toLowerCase()
+          )
         );
         const skillMatchPercentage = (matchingSkills.length / filters.preferredSkills.length) * 20;
         score += skillMatchPercentage;
@@ -887,6 +925,11 @@ export default function CandidateList({ filters, onClose, onStartInterview }: Ca
                   <div className="flex-1">
                     <div className="flex items-center space-x-3 mb-2">
                       <h3 className="text-xl font-bold text-gray-900">{candidate.name}</h3>
+                      {candidate.isSaved && (
+                        <span className="px-2 py-1 rounded-full text-xs font-medium text-indigo-700 bg-indigo-100">
+                          Saved profile
+                        </span>
+                      )}
                       <span className={`px-2 py-1 rounded-full text-sm font-medium ${getMatchScoreColor(candidate.calculatedMatchScore || candidate.matchScore)}`}>
                         {candidate.calculatedMatchScore || candidate.matchScore}% match
                       </span>

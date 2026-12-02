@@ -8,48 +8,45 @@ import {
   updateProfile,
   type User
 } from 'firebase/auth';
-import { auth } from '../firebase';
+import { auth, isDemoMode } from '../firebase';
 import type { UserProfile, RecruiterSignupData, CandidateSignupData } from '../types/auth';
 
 class AuthService {
   private currentUser: User | null = null;
   private userProfile: UserProfile | null = null;
   private authStateListeners: ((user: UserProfile | null) => void)[] = [];
+  public readonly demoMode = isDemoMode;
 
   constructor() {
-    // Initialize with stored user profile if available
     this.initializeFromStorage();
-    
-    // Listen to auth state changes
-    onAuthStateChanged(auth, async (user) => {
-      this.currentUser = user;
-      if (user) {
-        this.userProfile = await this.getUserProfile(user.uid);
-      } else {
-        this.userProfile = null;
-      }
-      this.notifyAuthStateListeners();
-    });
+
+    if (!this.demoMode) {
+      onAuthStateChanged(auth, async (user) => {
+        this.currentUser = user;
+        if (user) {
+          this.userProfile = await this.getUserProfile(user.uid);
+        } else {
+          this.userProfile = null;
+        }
+        this.notifyAuthStateListeners();
+      });
+    }
   }
 
   // Initialize user profile from localStorage on app start
   private initializeFromStorage() {
     try {
-      // Get all localStorage keys that start with 'userProfile_'
-      const keys = Object.keys(localStorage).filter(key => key.startsWith('userProfile_'));
-      if (keys.length > 0) {
-        // Get the most recent user profile
-        const latestKey = keys[keys.length - 1];
-        const stored = localStorage.getItem(latestKey);
-        if (stored) {
-          const profile = JSON.parse(stored);
-          profile.createdAt = new Date(profile.createdAt);
-          this.userProfile = profile;
-          console.log('✅ Restored user profile from localStorage:', profile);
-        }
+      const currentUid = localStorage.getItem('currentUserUid');
+      if (!currentUid) return;
+
+      const stored = localStorage.getItem(`userProfile_${currentUid}`);
+      if (stored) {
+        const profile = JSON.parse(stored);
+        profile.createdAt = new Date(profile.createdAt);
+        this.userProfile = profile;
       }
     } catch (error) {
-      console.error('❌ Error initializing from storage:', error);
+      console.error('Error initializing from storage:', error);
     }
   }
 
@@ -80,7 +77,7 @@ class AuthService {
 
   // Check if user is authenticated
   public isAuthenticated(): boolean {
-    return this.currentUser !== null;
+    return this.demoMode ? this.userProfile !== null : this.currentUser !== null;
   }
 
   // Check if user has stored profile (for persistence)
@@ -101,6 +98,24 @@ class AuthService {
       // Validate company ID format (basic validation)
       if (!this.validateCompanyId(data.companyId)) {
         throw new Error('Invalid company ID format. Please use a valid company identifier.');
+      }
+
+      if (this.demoMode) {
+        if (this.findStoredProfileByEmail(data.email)) {
+          throw new Error('An account with this email already exists. Please sign in.');
+        }
+        const profile: UserProfile = {
+          uid: `demo-recruiter-${Date.now()}`,
+          email: data.email,
+          displayName: data.displayName,
+          role: 'recruiter',
+          companyId: data.companyId,
+          companyName: data.companyName,
+          isVerified: true,
+          createdAt: new Date(),
+        };
+        this.storeUserProfile(profile);
+        return profile;
       }
 
       // Create Firebase user
@@ -144,6 +159,23 @@ class AuthService {
         throw new Error('Invalid LinkedIn profile URL. Please provide a valid LinkedIn profile link.');
       }
 
+      if (this.demoMode) {
+        if (this.findStoredProfileByEmail(data.email)) {
+          throw new Error('An account with this email already exists. Please sign in.');
+        }
+        const profile: UserProfile = {
+          uid: `demo-candidate-${Date.now()}`,
+          email: data.email,
+          displayName: data.displayName,
+          role: 'candidate',
+          linkedinProfile: data.linkedinProfile,
+          isVerified: true,
+          createdAt: new Date(),
+        };
+        this.storeUserProfile(profile);
+        return profile;
+      }
+
       // Create Firebase user
       const userCredential = await createUserWithEmailAndPassword(auth, data.email, data.password);
       
@@ -178,7 +210,18 @@ class AuthService {
   public async signIn(email: string, password: string): Promise<UserProfile> {
     try {
       console.log('🔄 Signing in...');
-      
+
+      if (this.demoMode) {
+        const profile = this.findStoredProfileByEmail(email);
+        if (!profile) {
+          throw new Error('No local demo account found for this email. Please sign up first.');
+        }
+        this.userProfile = profile;
+        localStorage.setItem('currentUserUid', profile.uid);
+        this.notifyAuthStateListeners();
+        return profile;
+      }
+
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
       const userProfile = await this.getUserProfile(userCredential.user.uid);
       
@@ -197,6 +240,10 @@ class AuthService {
   // Sign in with Google (for LinkedIn verification)
   public async signInWithGoogle(): Promise<UserProfile> {
     try {
+      if (this.demoMode) {
+        throw new Error('Google sign-in requires Firebase. Use a local demo account instead.');
+      }
+
       console.log('🔄 Signing in with Google...');
       
       const provider = new GoogleAuthProvider();
@@ -224,14 +271,14 @@ class AuthService {
   // Sign out
   public async signOut(): Promise<void> {
     try {
-      console.log('🔄 Signing out...');
-      await signOut(auth);
+      if (!this.demoMode) {
+        await signOut(auth);
+      }
+      this.currentUser = null;
       this.userProfile = null;
-      
-      // Clear all user profiles from localStorage
-      const keys = Object.keys(localStorage).filter(key => key.startsWith('userProfile_'));
-      keys.forEach(key => localStorage.removeItem(key));
-      
+      localStorage.removeItem('currentUserUid');
+      localStorage.removeItem('firebase_token');
+      this.notifyAuthStateListeners();
       console.log('✅ Signed out successfully');
     } catch (error: any) {
       console.error('❌ Error signing out:', error);
@@ -310,13 +357,36 @@ class AuthService {
   private storeUserProfile(profile: UserProfile): void {
     try {
       localStorage.setItem(`userProfile_${profile.uid}`, JSON.stringify(profile));
-      // Update current user profile and notify listeners
+      localStorage.setItem('currentUserUid', profile.uid);
       this.userProfile = profile;
       this.notifyAuthStateListeners();
-      console.log('✅ User profile stored and listeners notified:', profile);
     } catch (error) {
       console.error('❌ Error storing user profile:', error);
     }
+  }
+
+  private getStoredProfiles(): UserProfile[] {
+    return Object.keys(localStorage)
+      .filter((key) => key.startsWith('userProfile_'))
+      .map((key) => {
+        try {
+          const profile = JSON.parse(localStorage.getItem(key) || '');
+          profile.createdAt = new Date(profile.createdAt);
+          return profile as UserProfile;
+        } catch {
+          return null;
+        }
+      })
+      .filter((profile): profile is UserProfile => profile !== null);
+  }
+
+  private findStoredProfileByEmail(email: string): UserProfile | null {
+    const normalized = email.trim().toLowerCase();
+    return (
+      this.getStoredProfiles().find(
+        (profile) => profile.email.toLowerCase() === normalized
+      ) || null
+    );
   }
 
   // Demo method to manually set user (for testing)

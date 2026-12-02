@@ -15,6 +15,12 @@ const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 
+// Local demo mode is the default until a real Firebase API key is supplied.
+export const isDemoMode =
+  import.meta.env.VITE_DEMO_MODE === 'true' ||
+  !import.meta.env.VITE_FB_API_KEY ||
+  import.meta.env.VITE_FB_API_KEY === 'demo-api-key';
+
 export async function ensureAuth() {
   if (!auth.currentUser) {
     try {
@@ -37,7 +43,7 @@ export function createMockUser() {
   };
   
   // Store mock token
-  localStorage.setItem('firebase_token', mockUser.getIdToken());
+  mockUser.getIdToken().then((token) => localStorage.setItem('firebase_token', token));
   return mockUser;
 }
 

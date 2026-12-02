@@ -1,229 +1,259 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useAuth } from "../contexts/AuthContext";
+import { candidateDirectoryAPI } from "../services/api";
 import RecruiterFilters from "../components/RecruiterFilters";
 import CandidateList from "../components/CandidateList";
+import WebRTCVideoCall from "../components/WebRTCVideoCall";
+
+interface MatchedCandidate {
+  id: string | number;
+  name: string;
+  skills: string[];
+  experience: number;
+  location: string;
+  matchScore: number;
+}
+
+const MOCK: MatchedCandidate[] = [
+  { id: 1, name: "Alex Johnson", skills: ["JavaScript", "React", "Node.js"], experience: 3, location: "San Francisco", matchScore: 87 },
+  { id: 2, name: "Sarah Chen", skills: ["Python", "ML", "TensorFlow"], experience: 5, location: "Seattle", matchScore: 92 },
+  { id: 3, name: "Mike Rodriguez", skills: ["Java", "Spring Boot", "AWS"], experience: 4, location: "Austin", matchScore: 78 },
+];
 
 export default function Recruiter() {
+  const { user } = useAuth();
   const [profile, setProfile] = useState({
-    company: "TechCorp",
+    company: user?.companyName || "My Company",
     position: "Senior Recruiter",
     companySize: "medium",
-    industry: "Technology"
   });
-
-  const [constraints, setConstraints] = useState({
-    hardConstraints: [
-      { field: "availability", operator: "equals", value: "available" }
-    ],
-    softConstraints: [
-      { field: "skills", operator: "contains", value: "JavaScript", weight: 0.3 },
-      { field: "experience", operator: "greater_than", value: 2, weight: 0.2 }
-    ]
-  });
-
   const [isActive, setIsActive] = useState(false);
-  const [currentMatch, setCurrentMatch] = useState(null);
+  const [currentMatch, setCurrentMatch] = useState<MatchedCandidate | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   const [showCandidateList, setShowCandidateList] = useState(false);
-  const [appliedFilters, setAppliedFilters] = useState(null);
+  const [appliedFilters, setAppliedFilters] = useState<Record<string, unknown> | null>(null);
+  const [activeCall, setActiveCall] = useState<{ roomName: string; identity: string } | null>(null);
+  const [decisions, setDecisions] = useState<{ name: string; decision: string }[]>([]);
+  const [candidatePool, setCandidatePool] = useState<MatchedCandidate[]>(MOCK);
 
-  const mockCandidates = [
-    { id: 1, name: "Alex Johnson", skills: ["JavaScript", "React", "Node.js"], experience: 3, location: "San Francisco", matchScore: 87 },
-    { id: 2, name: "Sarah Chen", skills: ["Python", "Machine Learning", "TensorFlow"], experience: 5, location: "Seattle", matchScore: 92 },
-    { id: 3, name: "Mike Rodriguez", skills: ["Java", "Spring Boot", "AWS"], experience: 4, location: "Austin", matchScore: 78 }
-  ];
+  useEffect(() => {
+    let active = true;
+
+    candidateDirectoryAPI.list()
+      .then((saved) => {
+        if (!active) return;
+        const savedCandidates = saved.map((candidate) => ({
+          id: candidate.id,
+          name: candidate.name,
+          skills: candidate.skills,
+          experience: candidate.experienceYears,
+          location: candidate.location || 'Not specified',
+          matchScore: candidate.atsScore ?? 75,
+        }));
+        setCandidatePool([...savedCandidates, ...MOCK]);
+      })
+      .catch(() => {
+        // Random matching still has demo candidates when the backend is offline.
+      });
+
+    return () => { active = false; };
+  }, []);
 
   const findMatch = () => {
-    const randomCandidate = mockCandidates[Math.floor(Math.random() * mockCandidates.length)];
-    setCurrentMatch(randomCandidate);
+    const pool = candidatePool.length > 0 ? candidatePool : MOCK;
+    setCurrentMatch(pool[Math.floor(Math.random() * pool.length)]);
   };
 
-  const handleApplyFilters = (filters: any) => {
-    setAppliedFilters(filters);
-    setShowCandidateList(true);
+  const startCall = () => {
+    setActiveCall({
+      roomName: `hiremenow-${Date.now()}`,
+      identity: user?.displayName || profile.company || 'Recruiter',
+    });
+    setCurrentMatch(null);
   };
 
-  const handleStartInterview = (candidate: any) => {
-    setCurrentMatch(candidate);
-    setShowCandidateList(false);
+  const handleDecision = (decision: 'yes' | 'no' | 'maybe') => {
+    if (currentMatch) setDecisions(d => [...d, { name: currentMatch.name, decision }]);
+    setActiveCall(null);
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-purple-900 via-blue-900 to-indigo-900 text-white p-8">
-      <div className="max-w-6xl mx-auto">
-        <h1 className="text-4xl font-bold mb-8 text-center">👔 Recruiter Dashboard</h1>
-        
-        <div className="grid md:grid-cols-2 gap-8 mb-8">
-          {/* Profile Section */}
-          <div className="bg-white/10 backdrop-blur-lg rounded-2xl p-6">
-            <h2 className="text-2xl font-bold mb-4">🏢 Company Profile</h2>
-            <div className="space-y-4">
+    <div className="min-h-screen px-6 py-10" style={{ background: '#080810' }}>
+      {activeCall && (
+        <WebRTCVideoCall
+          roomName={activeCall.roomName}
+          identity={activeCall.identity}
+          onCallEnd={() => setActiveCall(null)}
+          onCallDecision={handleDecision}
+        />
+      )}
+
+      <div className="max-w-5xl mx-auto">
+        {/* Page header */}
+        <div className="mb-10">
+          <p className="section-title mb-2">Recruiter</p>
+          <h1 className="text-3xl font-semibold text-white">Dashboard</h1>
+        </div>
+
+        <div className="grid lg:grid-cols-3 gap-5 mb-8">
+          {/* Profile card */}
+          <div className="glass rounded-2xl p-6 lg:col-span-2">
+            <p className="section-title mb-5">Company profile</p>
+            <div className="grid sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium mb-2">Company</label>
-                <input 
-                  type="text" 
-                  value={profile.company}
-                  onChange={(e) => setProfile({...profile, company: e.target.value})}
-                  className="w-full bg-white/20 border border-white/30 rounded-lg px-4 py-2"
-                />
+                <label className="field-label">Company name</label>
+                <input value={profile.company} onChange={e => setProfile({ ...profile, company: e.target.value })}
+                  className="input-field" />
               </div>
               <div>
-                <label className="block text-sm font-medium mb-2">Position</label>
-                <input 
-                  type="text" 
-                  value={profile.position}
-                  onChange={(e) => setProfile({...profile, position: e.target.value})}
-                  className="w-full bg-white/20 border border-white/30 rounded-lg px-4 py-2"
-                />
+                <label className="field-label">Your position</label>
+                <input value={profile.position} onChange={e => setProfile({ ...profile, position: e.target.value })}
+                  className="input-field" />
               </div>
               <div>
-                <label className="block text-sm font-medium mb-2">Company Size</label>
-                <select 
-                  value={profile.companySize}
-                  onChange={(e) => setProfile({...profile, companySize: e.target.value})}
-                  className="w-full bg-white/20 border border-white/30 rounded-lg px-4 py-2"
-                >
-                  <option value="startup">Startup</option>
-                  <option value="small">Small</option>
-                  <option value="medium">Medium</option>
-                  <option value="large">Large</option>
-                  <option value="enterprise">Enterprise</option>
+                <label className="field-label">Company size</label>
+                <select value={profile.companySize} onChange={e => setProfile({ ...profile, companySize: e.target.value })}
+                  className="input-field">
+                  {['startup','small','medium','large','enterprise'].map(s => (
+                    <option key={s} value={s} className="bg-gray-900 capitalize">{s.charAt(0).toUpperCase()+s.slice(1)}</option>
+                  ))}
                 </select>
               </div>
-            </div>
-          </div>
-
-          {/* Matching Constraints */}
-          <div className="bg-white/10 backdrop-blur-lg rounded-2xl p-6">
-            <h2 className="text-2xl font-bold mb-4">🎯 Matching Constraints</h2>
-            <div className="space-y-4">
-              <div>
-                <h3 className="text-lg font-semibold mb-2">Hard Constraints (Must Meet)</h3>
-                <div className="bg-red-500/20 border border-red-500/50 rounded-lg p-3">
-                  <p className="text-sm">Availability = Available</p>
+              {user && (
+                <div className="flex flex-col justify-end">
+                  <p className="text-sm text-white/60 font-medium">{user.displayName}</p>
+                  <p className="text-xs text-white/25">{user.email}</p>
                 </div>
-              </div>
-              <div>
-                <h3 className="text-lg font-semibold mb-2">Soft Constraints (Scored)</h3>
-                <div className="space-y-2">
-                  <div className="bg-blue-500/20 border border-blue-500/50 rounded-lg p-3">
-                    <p className="text-sm">Skills contains JavaScript (Weight: 0.3)</p>
-                  </div>
-                  <div className="bg-blue-500/20 border border-blue-500/50 rounded-lg p-3">
-                      <p className="text-sm">Experience &gt; 2 years (Weight: 0.2)</p>
-                  </div>
-                </div>
-              </div>
+              )}
             </div>
           </div>
-        </div>
 
-        {/* Active Status & Match Finding */}
-        <div className="bg-white/10 backdrop-blur-lg rounded-2xl p-6 mb-8">
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="text-2xl font-bold">🔍 Find Candidates</h2>
-            <div className="flex items-center space-x-4">
-              <span className={`px-4 py-2 rounded-full ${isActive ? 'bg-green-500' : 'bg-gray-500'}`}>
-                {isActive ? '🟢 Active' : '🔴 Inactive'}
-              </span>
-              <button 
-                onClick={() => setIsActive(!isActive)}
-                className="bg-gradient-to-r from-green-500 to-teal-600 px-6 py-2 rounded-full font-bold hover:scale-105 transition-transform"
-              >
-                {isActive ? 'Deactivate' : 'Activate'}
-              </button>
-            </div>
-          </div>
-          
-          <div className="flex justify-center space-x-4">
-            <button 
-              onClick={() => setShowFilters(true)}
-              className="bg-gradient-to-r from-blue-500 to-indigo-600 px-8 py-4 rounded-full text-xl font-bold hover:scale-105 transition-transform"
-            >
-              🔍 Filter Candidates
-            </button>
-            <button 
-              onClick={findMatch}
-              disabled={!isActive}
-              className="bg-gradient-to-r from-pink-500 to-purple-600 px-8 py-4 rounded-full text-xl font-bold hover:scale-105 transition-transform disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              🎯 Find Random Match
-            </button>
-          </div>
-        </div>
-
-        {/* Match Results */}
-        {currentMatch && (
-          <div className="bg-white/10 backdrop-blur-lg rounded-2xl p-6 mb-8">
-            <h2 className="text-2xl font-bold mb-4">🎉 Match Found!</h2>
-            <div className="bg-green-500/20 border border-green-500/50 rounded-lg p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-xl font-bold">{currentMatch.name}</h3>
-                <span className="bg-green-500 px-4 py-2 rounded-full font-bold">
-                  {currentMatch.matchScore}% Match
+          {/* Status card */}
+          <div className="glass rounded-2xl p-6 flex flex-col justify-between">
+            <div>
+              <p className="section-title mb-5">Status</p>
+              <div className="flex items-center gap-3 mb-6">
+                <div className={`w-2 h-2 rounded-full ${isActive ? 'bg-green-400' : 'bg-white/20'}`}></div>
+                <span className={`text-sm font-medium ${isActive ? 'text-green-400' : 'text-white/30'}`}>
+                  {isActive ? 'Active' : 'Inactive'}
                 </span>
               </div>
-              <div className="grid md:grid-cols-3 gap-4">
-                <div>
-                  <p className="text-sm text-white/80">Skills</p>
-                  <p className="font-semibold">{currentMatch.skills.join(", ")}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-white/80">Experience</p>
-                  <p className="font-semibold">{currentMatch.experience} years</p>
-                </div>
-                <div>
-                  <p className="text-sm text-white/80">Location</p>
-                  <p className="font-semibold">{currentMatch.location}</p>
-                </div>
+            </div>
+            <button
+              onClick={() => setIsActive(!isActive)}
+              className={isActive ? 'btn-danger w-full' : 'btn-primary w-full'}
+            >
+              {isActive ? 'Deactivate' : 'Go active'}
+            </button>
+          </div>
+        </div>
+
+        {/* Actions */}
+        <div className="glass rounded-2xl p-6 mb-8">
+          <p className="section-title mb-5">Find candidates</p>
+          <div className="flex flex-wrap gap-3">
+            <button onClick={() => setShowFilters(true)} className="btn-primary">
+              Filter candidates
+            </button>
+            <button onClick={findMatch} disabled={!isActive} className="btn-secondary disabled:opacity-30 disabled:cursor-not-allowed">
+              Random match
+            </button>
+            <button onClick={() => startCall()} className="btn-secondary">
+              Start video call
+            </button>
+          </div>
+          {!isActive && (
+            <p className="text-xs text-white/25 mt-3">Go active to use random matching</p>
+          )}
+          <p className="text-xs text-white/25 mt-2">
+            {candidatePool.length} candidates in the local pool
+          </p>
+        </div>
+
+        {/* Match result */}
+        {currentMatch && (
+          <div className="glass rounded-2xl p-6 mb-8 animate-slide-up">
+            <div className="flex items-start justify-between mb-5">
+              <div>
+                <p className="section-title mb-1">Match found</p>
+                <h2 className="text-xl font-semibold text-white">{currentMatch.name}</h2>
               </div>
-              <div className="flex space-x-4 mt-6">
-                <button className="bg-gradient-to-r from-green-500 to-teal-600 px-6 py-3 rounded-full font-bold hover:scale-105 transition-transform">
-                  ✅ Start Call
-                </button>
-                <button className="bg-gradient-to-r from-red-500 to-pink-600 px-6 py-3 rounded-full font-bold hover:scale-105 transition-transform">
-                  ❌ Reject
-                </button>
-                <button className="bg-gradient-to-r from-yellow-500 to-orange-600 px-6 py-3 rounded-full font-bold hover:scale-105 transition-transform">
-                  ⏰ Maybe Later
-                </button>
+              <span className="badge text-indigo-300 text-sm font-semibold px-3 py-1"
+                style={{ background: 'rgba(99,102,241,0.15)', border: '1px solid rgba(99,102,241,0.25)' }}>
+                {currentMatch.matchScore}% match
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-4 mb-6">
+              <div>
+                <p className="field-label">Experience</p>
+                <p className="text-sm text-white/70">{currentMatch.experience} years</p>
               </div>
+              <div>
+                <p className="field-label">Location</p>
+                <p className="text-sm text-white/70">{currentMatch.location}</p>
+              </div>
+              <div>
+                <p className="field-label">Skills</p>
+                <p className="text-sm text-white/70">{currentMatch.skills.slice(0,2).join(', ')}{currentMatch.skills.length > 2 ? ` +${currentMatch.skills.length-2}` : ''}</p>
+              </div>
+            </div>
+            <div className="flex gap-3">
+              <button onClick={() => startCall()} className="btn-primary">
+                Start interview
+              </button>
+              <button onClick={() => setCurrentMatch(null)} className="btn-secondary">
+                Skip
+              </button>
             </div>
           </div>
         )}
 
         {/* Stats */}
-        <div className="grid md:grid-cols-3 gap-6">
-          <div className="bg-white/10 backdrop-blur-lg rounded-xl p-6 text-center">
-            <div className="text-3xl font-bold text-green-400">12</div>
-            <p className="text-white/80">Calls Today</p>
-          </div>
-          <div className="bg-white/10 backdrop-blur-lg rounded-xl p-6 text-center">
-            <div className="text-3xl font-bold text-blue-400">87%</div>
-            <p className="text-white/80">Avg Match Score</p>
-          </div>
-          <div className="bg-white/10 backdrop-blur-lg rounded-xl p-6 text-center">
-            <div className="text-3xl font-bold text-purple-400">5</div>
-            <p className="text-white/80">Hired This Week</p>
-          </div>
+        <div className="grid grid-cols-3 gap-4 mb-8">
+          {[
+            { value: decisions.length, label: 'Calls this session' },
+            { value: decisions.filter(d => d.decision === 'yes').length, label: 'Yes decisions' },
+            { value: '87%', label: 'Avg match score' },
+          ].map(s => (
+            <div key={s.label} className="glass rounded-2xl p-5 text-center">
+              <p className="text-2xl font-semibold text-white mb-1">{s.value}</p>
+              <p className="text-xs text-white/30">{s.label}</p>
+            </div>
+          ))}
         </div>
 
-        {/* Filter Modal */}
-        {showFilters && (
-          <RecruiterFilters
-            onClose={() => setShowFilters(false)}
-            onApplyFilters={handleApplyFilters}
-          />
-        )}
-
-        {/* Candidate List Modal */}
-        {showCandidateList && appliedFilters && (
-          <CandidateList
-            filters={appliedFilters}
-            onClose={() => setShowCandidateList(false)}
-            onStartInterview={handleStartInterview}
-          />
+        {/* Decisions log */}
+        {decisions.length > 0 && (
+          <div className="glass rounded-2xl p-6">
+            <p className="section-title mb-4">Decisions</p>
+            <div className="space-y-2">
+              {decisions.map((d, i) => (
+                <div key={i} className="flex items-center justify-between py-3 border-b border-white/[0.05] last:border-0">
+                  <span className="text-sm text-white/70">{d.name}</span>
+                  <span className={`badge text-xs font-semibold px-2.5 py-1 ${
+                    d.decision === 'yes' ? 'text-green-300' :
+                    d.decision === 'maybe' ? 'text-yellow-300' : 'text-red-300'
+                  }`} style={{
+                    background: d.decision === 'yes' ? 'rgba(74,222,128,0.1)' :
+                                d.decision === 'maybe' ? 'rgba(250,204,21,0.1)' : 'rgba(248,113,113,0.1)',
+                    border: `1px solid ${d.decision === 'yes' ? 'rgba(74,222,128,0.2)' : d.decision === 'maybe' ? 'rgba(250,204,21,0.2)' : 'rgba(248,113,113,0.2)'}`,
+                  }}>
+                    {d.decision.toUpperCase()}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
         )}
       </div>
+
+      {showFilters && (
+        <RecruiterFilters onClose={() => setShowFilters(false)} onApplyFilters={(f) => { setAppliedFilters(f); setShowCandidateList(true); setShowFilters(false); }} />
+      )}
+      {showCandidateList && appliedFilters && (
+        <CandidateList filters={appliedFilters} onClose={() => setShowCandidateList(false)}
+          onStartInterview={() => { setShowCandidateList(false); startCall(); }} />
+      )}
     </div>
   );
 }

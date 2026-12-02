@@ -150,3 +150,48 @@ export const notificationsAPI = {
   
   getStatus: () => apiClient.get('/notifications/status'),
 };
+
+export interface SavedCandidate {
+  id: string;
+  name: string;
+  email?: string;
+  phone?: string;
+  location?: string;
+  title?: string;
+  experience: string;
+  experienceYears: number;
+  skills: string[];
+  education?: string;
+  summary?: string;
+  availability?: string;
+  salary?: string;
+  remote?: boolean;
+  atsScore?: number | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+interface ApiEnvelope<T> {
+  success: boolean;
+  data: T;
+  error?: string;
+}
+
+async function unwrap<T>(request: Promise<unknown>): Promise<T> {
+  const response = (await request) as ApiEnvelope<T>;
+  if (!response.success) {
+    throw new Error(response.error || 'Request failed.');
+  }
+  return response.data;
+}
+
+// Local candidate directory used by the demo and recruiter search.
+export const candidateDirectoryAPI = {
+  list: () => unwrap<SavedCandidate[]>(apiClient.get('/candidates')),
+
+  get: (id: string) =>
+    unwrap<SavedCandidate>(apiClient.get(`/candidates/${encodeURIComponent(id)}`)),
+
+  saveProfile: (profile: Partial<SavedCandidate>) =>
+    unwrap<SavedCandidate>(apiClient.post('/candidates/profile', profile)),
+};
